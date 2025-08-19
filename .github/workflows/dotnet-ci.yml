@@ -1,0 +1,118 @@
+name: .NET CI (matrix + coverage badge)
+
+on:
+  push:
+    branches: [ main, develop ]
+  pull_request:
+    branches: [ main, develop ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
+
+jobs:
+  build-and-test:
+    name: Build & Test (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ ubuntu-22.04, windows-2022 ]
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET from global.json
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Cache NuGet
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: ${{ runner.os }}-nuget-${{ hashFiles('**/*.sln', '**/*.csproj', '**/packages.lock.json') }}
+          restore-keys: |
+            ${{ runner.os }}-nuget-
+
+      - name: Restore
+        run: dotnet restore
+
+      - name: Build (Release)
+        run: dotnet build --configuration Release --no-restore
+
+      - name: Test (with coverage)
+        run: |
+          dotnet test --configuration Release --no-build \
+            --collect:"XPlat Code Coverage" \
+            --logger "trx;LogFileName=test-results.trx" \
+            --results-directory ./TestResults
+
+      - name: Upload coverage from ${{ matrix.os }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-${{ matrix.os }}
+          path: |
+            **/TestResults/**/coverage.cobertura.xml
+            **/TestResults/*.trx
+          if-no-files-found: warn
+          retention-days: 7
+
+  coverage-report:
+    name: Merge coverage & publish report + badge
+    runs-on: ubuntu-22.04
+    needs: build-and-test
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download all coverage artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: coverage-*
+          path: coverage-artifacts
+          merge-multiple: true
+
+      - name: ReportGenerator (merge -> HTML + badges)
+        uses: danielpalme/ReportGenerator-GitHub-Action@v5
+        with:
+          reports: 'coverage-artifacts/**/coverage.cobertura.xml'
+          targetdir: 'coverage-report'
+          reporttypes: 'Html;Badges'
+          tag: '${{ github.run_number }}'
+          title: 'Surescript Coverage'
+          historydir: 'coverage-history'
+
+      - name: Upload HTML coverage site (artifact)
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-html
+          path: coverage-report
+          retention-days: 14
+
+      - name: Prepare docs directory
+        run: mkdir -p docs
+
+      - name: Pick best badge and copy to docs/coverage-badge.svg
+        shell: bash
+        run: |
+          if [ -f coverage-report/badge_linecoverage.svg ]; then
+            cp coverage-report/badge_linecoverage.svg docs/coverage-badge.svg
+          elif [ -f coverage-report/badge_branchcoverage.svg ]; then
+            cp coverage-report/badge_branchcoverage.svg docs/coverage-badge.svg
+          else
+            cp $(ls coverage-report/*.svg | head -n1) docs/coverage-badge.svg
+          fi
+
+      - name: Commit updated coverage badge
+        uses: stefanzweifel/git-auto-commit-action@v5
+        with:
+          file_pattern: docs/coverage-badge.svg
+          commit_message: "chore(ci): update coverage badge [skip ci]"

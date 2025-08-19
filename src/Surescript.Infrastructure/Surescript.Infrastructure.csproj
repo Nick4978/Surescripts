@@ -1,0 +1,21 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+
+	<PropertyGroup>
+		<TargetFramework>net9.0</TargetFramework>
+		<ImplicitUsings>enable</ImplicitUsings>
+		<Nullable>enable</Nullable>
+		<GenerateDocumentationFile>true</GenerateDocumentationFile>
+		<NoWarn>$(NoWarn);1591</NoWarn>
+		<!-- suppress missing XML doc warnings -->
+	</PropertyGroup>
+
+	<!--<ItemGroup>
+		<None Include="$(OutputPath)\Surescript.Infrastructure.xml" Pack="true" CopyToOutputDirectory="Always" />
+	</ItemGroup>-->
+
+	<ItemGroup>
+		<ProjectReference Include="..\Surescript.Shared\Surescript.Shared.csproj" />
+	</ItemGroup>
+
+</Project>
